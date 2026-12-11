@@ -16,7 +16,11 @@
   {#each relevantBusStops as stop}
     <h1 class="board-stop">🚌 {stop.Name}<span class="stop-id">{stop.StopID}</span></h1>
     
-    {#if busPredictions && busPredictions[stop.StopID]}
+    {#if busPredictions && busPredictions[stop.StopID] === null}
+      <span class="unavailable">Predictions unavailable from WMATA right now</span>
+    {:else if busPredictions && busPredictions[stop.StopID] && busPredictions[stop.StopID].length === 0}
+      <span class="unavailable">No buses coming soon</span>
+    {:else if busPredictions && busPredictions[stop.StopID]}
       <table>
         {#each busPredictions[stop.StopID] as bus}
           <tr class="bus">
@@ -56,6 +60,10 @@
     color: white;
     padding: 0px 7px;
     background-color: rgb(157 31 26);
+  }
+  .unavailable {
+    color: #78a6ee;
+    font-size: 18px;
   }
   .stop-number {
     background-color: white;

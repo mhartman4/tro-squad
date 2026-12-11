@@ -2,3 +2,5 @@ flask==2.3.2
 requests==2.31.0
 gunicorn==20.0.4
 python-dotenv==1.0.0
+gtfs-realtime-bindings==2.0.0
+protobuf>=4.21,<6

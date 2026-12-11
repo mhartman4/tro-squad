@@ -13,6 +13,8 @@
 
   let hideBusses
   let showMapModal = false
+  let showTrainMap = false
+  let trainMapZoomed = false
   let mapData = null
   let mapInstance = null
   let stationSearching = false
@@ -379,12 +381,26 @@
     localStorage.setItem("hideBusses", JSON.stringify(hideBusses));
   }
 
-  const findClosestStop = async () => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(async (position) => {
-        const userLat = position.coords.latitude
-        const userLng = position.coords.longitude
-        
+  // Downtown DC (Metro Center), used when the browser won't share a location
+  const FALLBACK_LOCATION = { lat: 38.8983, lng: -77.0281 }
+
+  const findClosestStop = () => {
+    if (!navigator.geolocation) {
+      openBusStopMap(FALLBACK_LOCATION.lat, FALLBACK_LOCATION.lng, false)
+      return
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => openBusStopMap(position.coords.latitude, position.coords.longitude, true),
+      (error) => {
+        // Location blocked or unavailable: still open the map, centered downtown
+        console.warn("Couldn't get location, centering bus map on downtown DC:", error.message)
+        openBusStopMap(FALLBACK_LOCATION.lat, FALLBACK_LOCATION.lng, false)
+      },
+      { timeout: 10000, maximumAge: 60000 }
+    )
+  }
+
+  const openBusStopMap = async (userLat, userLng, hasLocation) => {
         // Fetch all bus stops
         const response = await fetch(`./bus_stops`)
         const allStops = await response.json()
@@ -431,16 +447,11 @@
         // Store map data and show modal (all stops, not just 10)
         mapData = {
           userLocation: { lat: userLat, lng: userLng },
+          hasLocation: hasLocation,
           allStops: stopsWithDistance,
           zoomLevel: zoomLevel
         }
         showMapModal = true
-      }, (error) => {
-        console.error("Error getting location:", error)
-      })
-    } else {
-      console.error("Geolocation is not supported by this browser")
-    }
   }
 
   const closeMapModal = () => {
@@ -535,9 +546,17 @@
     )
     
     // Add dark mode tile layer (CartoDB Dark Matter)
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      attribution: '© OpenStreetMap contributors © CARTO',
-      maxZoom: 19
+    // Esri Dark Gray Canvas (no API key needed; CARTO's dark tiles now require one).
+    // Base layer plus a separate street-label layer on top.
+    const esri = 'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas'
+    L.tileLayer(`${esri}/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
+      attribution: 'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors',
+      maxZoom: 19,
+      maxNativeZoom: 16
+    }).addTo(mapInstance)
+    L.tileLayer(`${esri}/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, {
+      maxZoom: 19,
+      maxNativeZoom: 16
     }).addTo(mapInstance)
     
     // Create pin icon for user location (blue)
@@ -550,11 +569,13 @@
       shadowSize: [41, 41]
     })
     
-    // Add user location marker
-    const userMarker = L.marker([mapData.userLocation.lat, mapData.userLocation.lng], {
-      icon: userIcon,
-      title: 'Your Location'
-    }).addTo(mapInstance).bindPopup('Your Location')
+    // Add user location marker (only when we actually know where they are)
+    if (mapData.hasLocation) {
+      L.marker([mapData.userLocation.lat, mapData.userLocation.lng], {
+        icon: userIcon,
+        title: 'Your Location'
+      }).addTo(mapInstance).bindPopup('Your Location')
+    }
     
     // Create LayerGroup for stop markers
     stopMarkersLayer = L.layerGroup().addTo(mapInstance)
@@ -613,8 +634,13 @@
 
 {#if !hideBusses}
   <BusStopPicker bind:relevantBusStops={relevantBusStops} bind:isSearching={busSearching}/>
-  <button class="find-closest-stop" on:click={findClosestStop}>📍 Bus stop map</button>
 {/if}
+<div class="map-buttons">
+  {#if !hideBusses}
+    <button class="find-closest-stop" on:click={findClosestStop}>📍 Bus stop map</button>
+  {/if}
+  <button class="find-closest-stop" on:click={() => showTrainMap = true}>🚇 Train map</button>
+</div>
 
 <Board bind:relevantStationNames={relevantStationNames} bind:hideBusses={hideBusses} showMapModal={showMapModal} isSearching={stationSearching || busSearching} />
 {#if !hideBusses}
@@ -629,6 +655,22 @@
     <div class="map-modal" on:click|stopPropagation>
       <button class="map-close" on:click={closeMapModal}>×</button>
       <div id="map" class="map-container"></div>
+    </div>
+  </div>
+{/if}
+
+{#if showTrainMap}
+  <div class="map-modal-overlay" on:click={() => showTrainMap = false}>
+    <div class="map-modal train-map-modal" on:click|stopPropagation>
+      <button class="map-close" on:click={() => showTrainMap = false}>×</button>
+      <div class="train-map-scroll">
+        <img
+          src="./train-map.jpg"
+          alt="Metrorail system map"
+          class:zoomed={trainMapZoomed}
+          on:click={() => trainMapZoomed = !trainMapZoomed}
+        />
+      </div>
     </div>
   </div>
 {/if}
@@ -707,6 +749,32 @@
     background-color: #394d76;
     color: white;
     border-width: 0px;
+  }
+
+  .map-buttons {
+    display: flex;
+    gap: 6px;
+  }
+
+  .train-map-scroll {
+    width: 100%;
+    height: 100%;
+    overflow: auto;
+    background: #21292f;
+  }
+
+  .train-map-scroll img {
+    display: block;
+    width: 100%;
+    height: auto;
+    cursor: zoom-in;
+  }
+
+  /* Tap to view at full resolution and pan around */
+  .train-map-scroll img.zoomed {
+    width: auto;
+    max-width: none;
+    cursor: zoom-out;
   }
 
   .find-closest-stop {

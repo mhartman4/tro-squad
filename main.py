@@ -3,9 +3,11 @@ import random
 import requests
 import os
 import json
+import time
+import threading
+from google.transit import gtfs_realtime_pb2
 from dotenv import load_dotenv
 load_dotenv()
-import pdb
 
 app = Flask(__name__)
 
@@ -60,13 +62,70 @@ def incidents():
     ]
     return filtered_incidents
 
+# Bus predictions come from WMATA's GTFS-realtime TripUpdates feed (the old
+# NextBusService jPredictions endpoint started returning 500s for every stop).
+# The feed covers the whole system, so fetch it once and cache it briefly
+# instead of making one request per stop.
+BUS_FEED_TTL = 20  # seconds
+_bus_feed_cache = {"fetched_at": 0, "by_stop": None}
+_bus_feed_lock = threading.Lock()
+
+def _wmata_get(url):
+    r = requests.get(url, headers={"Cache-Control": "no-cache", "api_key": wmata_api_key}, timeout=15)
+    r.raise_for_status()
+    return r
+
+def _load_bus_arrivals():
+    """Return {stop_id: [(arrival_epoch, route_id, direction_text), ...]}."""
+    feed = gtfs_realtime_pb2.FeedMessage()
+    feed.ParseFromString(_wmata_get("https://api.wmata.com/gtfs/bus-gtfsrt-tripupdates.pb").content)
+
+    # TripUpdates have no destination text; bus positions do, keyed by vehicle.
+    headsigns = {}
+    try:
+        for bus in _wmata_get("https://api.wmata.com/Bus.svc/json/jBusPositions").json()["BusPositions"]:
+            parts = [p for p in (bus.get("DirectionText"), bus.get("TripHeadsign")) if p]
+            headsigns[bus["VehicleID"]] = " to ".join(p.title() for p in parts)
+    except (requests.RequestException, ValueError, KeyError) as e:
+        print(f"bus positions unavailable, predictions will lack destinations: {e}")
+
+    by_stop = {}
+    for entity in feed.entity:
+        if not entity.HasField("trip_update"):
+            continue
+        tu = entity.trip_update
+        direction = headsigns.get(tu.vehicle.id, "")
+        for stu in tu.stop_time_update:
+            when = stu.arrival.time or stu.departure.time
+            if when:
+                by_stop.setdefault(stu.stop_id, []).append((when, tu.trip.route_id, direction))
+    return by_stop
+
+def _bus_arrivals():
+    with _bus_feed_lock:
+        if _bus_feed_cache["by_stop"] is None or time.time() - _bus_feed_cache["fetched_at"] > BUS_FEED_TTL:
+            _bus_feed_cache["by_stop"] = _load_bus_arrivals()
+            _bus_feed_cache["fetched_at"] = time.time()
+        return _bus_feed_cache["by_stop"]
+
 @app.route("/bus_predictions/<stops>")
 def bus_predictions(stops):
+    stop_ids = json.loads(stops)
+    try:
+        by_stop = _bus_arrivals()
+    except Exception as e:
+        # Return None per stop so the board says "unavailable" instead of spinning.
+        print(f"bus predictions feed failed: {e}")
+        return {stop: None for stop in stop_ids}
+
+    now = time.time()
     predictions = {}
-    for stop in json.loads(stops):
-        response = json.loads(requests.get(f"http://api.wmata.com/NextBusService.svc/json/jPredictions?StopID={stop}", headers={"Cache-Control": "no-cache", 'api_key': wmata_api_key}).text)
-        print(response)
-        predictions[stop] = response["Predictions"]
+    for stop in stop_ids:
+        upcoming = sorted(a for a in by_stop.get(str(stop), []) if a[0] >= now - 30)
+        predictions[stop] = [
+            {"RouteID": route, "DirectionText": direction, "Minutes": max(0, round((when - now) / 60))}
+            for when, route, direction in upcoming[:8]
+        ]
     return predictions
 
 if __name__ == "__main__":

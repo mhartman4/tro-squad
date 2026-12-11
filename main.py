@@ -3,6 +3,7 @@ import random
 import requests
 import os
 import json
+import hashlib
 import time
 import threading
 from google.transit import gtfs_realtime_pb2
@@ -17,6 +18,19 @@ wmata_api_key = os.getenv('WMATA_API_KEY')
 @app.route("/")
 def base():
     return send_from_directory('client/public', 'index.html')
+
+# Fingerprint of the built front end. The page checks it when it comes back to
+# the foreground: an iPhone home-screen app resumes without reloading, so
+# without this it keeps showing whatever version it last loaded.
+FRONTEND_FILES = ["index.html", "bundle.js", "bundle.css", "global.css"]
+
+@app.route("/version")
+def version():
+    h = hashlib.sha256()
+    for name in FRONTEND_FILES:
+        with open(os.path.join("client/public", name), "rb") as f:
+            h.update(f.read())
+    return {"version": h.hexdigest()[:16]}, 200, {"Cache-Control": "no-store"}
 
 # Path for all the static files (compiled JS/CSS, etc.)
 @app.route("/<path:path>")

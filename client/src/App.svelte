@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from "svelte"
+  import { onMount, tick } from "svelte"
   import Board from "./Board.svelte"
   import BusBoard from "./BusBoard.svelte"
   import StationPicker from "./StationPicker.svelte"
@@ -15,6 +15,38 @@
   let showMapModal = false
   let showTrainMap = false
   let trainMapZoomed = false
+
+  // The train map opens with its height filling the screen, centred on
+  // downtown (on a phone that shows the whole core, Glenmont to Huntington).
+  // Tapping switches to full resolution, keeping the tapped spot under your finger.
+  const centerTrainMap = (img) => {
+    const scroller = img.parentElement
+    const center = () => {
+      scroller.scrollLeft = (scroller.scrollWidth - scroller.clientWidth) / 2
+      scroller.scrollTop = 0
+    }
+    if (img.complete) center()
+    else img.addEventListener('load', center, { once: true })
+  }
+
+  const toggleTrainMapZoom = async (e) => {
+    const img = e.currentTarget
+    const scroller = img.parentElement
+    const rect = img.getBoundingClientRect()
+    const fx = (e.clientX - rect.left) / rect.width
+    const fy = (e.clientY - rect.top) / rect.height
+    const sx = e.clientX - scroller.getBoundingClientRect().left
+    const sy = e.clientY - scroller.getBoundingClientRect().top
+    trainMapZoomed = !trainMapZoomed
+    await tick()
+    scroller.scrollLeft = fx * img.offsetWidth - sx
+    scroller.scrollTop = fy * img.offsetHeight - sy
+  }
+
+  const openTrainMap = () => {
+    trainMapZoomed = false
+    showTrainMap = true
+  }
   let mapData = null
   let mapInstance = null
   let stationSearching = false
@@ -83,7 +115,34 @@
     }, 200)
   }
 
+  // Reload when a new version has been deployed. An iPhone home-screen app is
+  // resumed (not reloaded) when you tap its icon, so it would otherwise keep
+  // running whatever version it loaded first.
+  let loadedVersion = null
+  const fetchVersion = async () => {
+    try {
+      const r = await fetch('./version', { cache: 'no-store' })
+      return (await r.json()).version
+    } catch (e) {
+      return null // offline or server hiccup: try again next time
+    }
+  }
+  const checkForUpdate = async () => {
+    if (document.visibilityState !== 'visible') return
+    const latest = await fetchVersion()
+    if (!loadedVersion) {
+      loadedVersion = latest
+    } else if (latest && latest !== loadedVersion) {
+      window.location.reload()
+    }
+  }
+
   onMount(async () => {
+    checkForUpdate()
+    document.addEventListener('visibilitychange', checkForUpdate)
+    // pageshow covers iOS restoring the page from its back/forward cache
+    window.addEventListener('pageshow', (e) => { if (e.persisted) checkForUpdate() })
+
     const response = await fetch('./incidents')
     incidents = await response.json()
     console.log('Incidents loaded:', incidents)
@@ -639,7 +698,7 @@
   {#if !hideBusses}
     <button class="find-closest-stop" on:click={findClosestStop}>📍 Bus stop map</button>
   {/if}
-  <button class="find-closest-stop" on:click={() => showTrainMap = true}>🚇 Train map</button>
+  <button class="find-closest-stop" on:click={openTrainMap}>🚇 Train map</button>
 </div>
 
 <Board bind:relevantStationNames={relevantStationNames} bind:hideBusses={hideBusses} showMapModal={showMapModal} isSearching={stationSearching || busSearching} />
@@ -668,7 +727,8 @@
           src="./train-map.jpg"
           alt="Metrorail system map"
           class:zoomed={trainMapZoomed}
-          on:click={() => trainMapZoomed = !trainMapZoomed}
+          use:centerTrainMap
+          on:click={toggleTrainMapZoom}
         />
       </div>
     </div>
@@ -763,17 +823,20 @@
     background: #21292f;
   }
 
+  /* Height fills the screen; on a phone the sides scroll sideways.
+     On a wide screen the whole map fits and sits centred. */
   .train-map-scroll img {
     display: block;
-    width: 100%;
-    height: auto;
+    height: 100%;
+    width: auto;
+    max-width: none;
+    margin: 0 auto;
     cursor: zoom-in;
   }
 
   /* Tap to view at full resolution and pan around */
   .train-map-scroll img.zoomed {
-    width: auto;
-    max-width: none;
+    height: auto;
     cursor: zoom-out;
   }
 

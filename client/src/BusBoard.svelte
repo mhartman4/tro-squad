@@ -18,8 +18,6 @@
     
     {#if busPredictions && busPredictions[stop.StopID] === null}
       <span class="unavailable">Predictions unavailable from WMATA right now</span>
-    {:else if busPredictions && busPredictions[stop.StopID] && busPredictions[stop.StopID].length === 0}
-      <span class="unavailable">No buses coming soon</span>
     {:else if busPredictions && busPredictions[stop.StopID]}
       <table>
         {#each busPredictions[stop.StopID] as bus}

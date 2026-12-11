@@ -10,7 +10,7 @@
     getTrainPredictions()
     setInterval(function(){
       secondsSinceLastUpdate = Math.round((new Date() - updatedAt) / 1000)
-      // Don't refresh if map modal is open or user is searching
+      // Don't refresh while a map (bus stop or train) is open or the user is searching
       if (secondsSinceLastUpdate >= 45 && !showMapModal && !isSearching) {
         refresh()
       }

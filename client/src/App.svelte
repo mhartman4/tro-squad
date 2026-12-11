@@ -695,13 +695,13 @@
   <BusStopPicker bind:relevantBusStops={relevantBusStops} bind:isSearching={busSearching}/>
 {/if}
 <div class="map-buttons">
+  <button class="find-closest-stop" on:click={openTrainMap}>🚇 Train map</button>
   {#if !hideBusses}
     <button class="find-closest-stop" on:click={findClosestStop}>📍 Bus stop map</button>
   {/if}
-  <button class="find-closest-stop" on:click={openTrainMap}>🚇 Train map</button>
 </div>
 
-<Board bind:relevantStationNames={relevantStationNames} bind:hideBusses={hideBusses} showMapModal={showMapModal} isSearching={stationSearching || busSearching} />
+<Board bind:relevantStationNames={relevantStationNames} bind:hideBusses={hideBusses} showMapModal={showMapModal || showTrainMap} isSearching={stationSearching || busSearching} />
 {#if !hideBusses}
   <BusBoard bind:relevantBusStops={relevantBusStops}/>
 {/if}

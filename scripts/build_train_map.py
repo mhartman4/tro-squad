@@ -92,7 +92,8 @@ def render_markers(page):
 # stays readable.
 HALO_LABELS = {
     "U St", "African-Amer Civil", "War Mem’l/Cardozo",
-    "Archives", "Navy Mem’l-Penn Quarter",
+    "Archives", "Navy Mem’l-Penn Quarter", "L’Enfant Plaza",
+    "Metro Center", "Federal Triangle", "Smithsonian", "National Mall",
 }
 HALO_PT = 1.8  # halo thickness in PDF points
 
